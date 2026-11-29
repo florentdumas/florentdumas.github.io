@@ -231,8 +231,8 @@
     if (modal.hidden) return;
     modal.hidden = true;
     $("#zoom").hidden = true;                 // ferme l'aperçu agrandi s'il est ouvert
-    $("#mStage").innerHTML = "";              // coupe les vidéos en cours
-    $("#mAudio").innerHTML = "";              // coupe la musique SoundCloud en cours
+    $("#mStage").replaceChildren();              // coupe les vidéos en cours
+    $("#mAudio").replaceChildren();              // coupe la musique SoundCloud en cours
     document.body.classList.remove("modal-open");
     document.title = homeTitle;
     if (!fromHash) {
@@ -281,7 +281,7 @@
     if (a && !modal.hidden && !byId[a.getAttribute("href").slice(1)]) {
       // lien vers une section depuis la fiche : on ferme d'abord
       e.preventDefault(); const target = a.getAttribute("href");
-      modal.hidden = true; document.body.classList.remove("modal-open"); $("#mStage").innerHTML = ""; $("#mAudio").innerHTML = "";
+      modal.hidden = true; document.body.classList.remove("modal-open"); $("#mStage").replaceChildren(); $("#mAudio").replaceChildren();
       history.replaceState(null, "", target); const el = $(target); if (el) el.scrollIntoView();
     }
   });
@@ -349,24 +349,33 @@
 
   // barre du haut + lien actif
   const sections = ["work", "about", "credits", "contact"].map(id => document.getElementById(id));
+  // lectures (positions) d'abord, écritures (classes) ensuite, au plus une fois par image
+  let scrollQueued = false;
   function onScroll() {
-    bar.classList.toggle("scrolled", scrollY > 30);
+    scrollQueued = false;
+    const y = scrollY, limit = innerHeight * .4;
     let active = null;
-    for (const s of sections) if (s.getBoundingClientRect().top < innerHeight * .4) active = s.id;
+    for (const s of sections) if (s.getBoundingClientRect().top < limit) active = s.id;
+    bar.classList.toggle("scrolled", y > 30);
     nav.querySelectorAll("a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + active));
   }
-  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("scroll", () => { if (!scrollQueued) { scrollQueued = true; requestAnimationFrame(onScroll); } }, { passive: true });
 
   /* ---------- Onde sonore animée du héros ---------- */
   function wave() {
     const c = $("#wave"), ctx = c.getContext("2d");
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let w, h, dpr, tt = 0, mx = .5, my = .5, raf;
+    let w, h, dpr, tt = 0, mx = .5, my = .5, raf, onScreen = true, ink = "";
+    // couleur des lignes lue une fois (et à chaque changement de thème), pas à chaque image
+    const readInk = () => { ink = getComputedStyle(root).getPropertyValue("--wave-ink").trim() || "236,233,228"; };
+    readInk();
+    $("#themeToggle").addEventListener("click", () => { readInk(); if (still) frame(); });
+    const running = () => !still && onScreen && !document.hidden;
+    const restart = () => { cancelAnimationFrame(raf); if (running()) raf = requestAnimationFrame(frame); };
     function size() { dpr = Math.min(devicePixelRatio || 1, 2); w = c.clientWidth; h = c.clientHeight; c.width = w * dpr; c.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
     function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; }
     function frame() {
       ctx.clearRect(0, 0, w, h);
-      const ink = getComputedStyle(root).getPropertyValue("--wave-ink").trim() || "236,233,228";
       const lines = 7, mid = h * .36, acc = S.accent || "#e8a33d";
       for (let l = 0; l < lines; l++) {
         const k = l / (lines - 1);
@@ -383,12 +392,14 @@
         ctx.stroke();
       }
       tt += .012;
-      if (!still) raf = requestAnimationFrame(frame);
+      if (running()) raf = requestAnimationFrame(frame);
     }
     size(); frame();
     addEventListener("resize", () => { size(); if (still) frame(); });
     addEventListener("pointermove", e => { mx += (e.clientX / innerWidth - mx) * .5; my = e.clientY / innerHeight; }, { passive: true });
-    document.addEventListener("visibilitychange", () => { cancelAnimationFrame(raf); if (!document.hidden && !still) raf = requestAnimationFrame(frame); });
+    document.addEventListener("visibilitychange", restart);
+    // animation en pause quand le héros sort de l'écran
+    new IntersectionObserver(([en]) => { onScreen = en.isIntersecting; restart(); }).observe(c);
   }
 
   function renderAll() { renderStatic(); renderFilters(); renderGrid(); }
